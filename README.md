@@ -1,26 +1,71 @@
 # AFK Hosting
 
-AFK Hosting is a Node.js control-panel foundation intended to run directly on a KVM VPS.
+**AFK Hosting** ist ein Node.js-Control-Panel für einen eigenen KVM-Server. Das Projekt verwendet ein helles, ruhiges Design in Weiß und Hellblau.
 
-## Stack
-- Node.js 20+, Express, HugoAuth / OpenID Connect, SQLite
-- systemd process supervision and Caddy HTTPS reverse proxy
-- White / light-blue public site and customer dashboard
+> **Projektstatus: Grundgerüst vorhanden – noch kein fertiger Hosting-Dienst.**
+> Die Website, das Kunden-Dashboard, HugoAuth-OIDC-Grundintegration, SQLite-Konten/Instanzdatensätze, eine Panel-Status-Konsole sowie KVM-Deployment-Dateien sind angelegt. Echte Bot-Prozesse, Container-Provisionierung, Live-Prozesslogs, Abrechnung und SellMacro sind nicht fertig und nicht aktiviert.
 
-The web console currently displays panel-generated status messages in read-only mode; it is not a live Minecraft process terminal yet.
+---
 
-## KVM deployment (Ubuntu 22.04/24.04)
+## 1. Projekt und Adressen
 
-Run as a sudo-capable administrator:
+| Zweck | Wert |
+|---|---|
+| Produktname | AFK Hosting |
+| Produktionsdomain | https://afk-hosting.poisonpulse.de |
+| Login starten | https://afk-hosting.poisonpulse.de/auth/login |
+| HugoAuth Callback (Live) | https://afk-hosting.poisonpulse.de/auth/callback |
+| Lokaler Callback (Test) | http://localhost:3000/auth/callback |
+| Panel-Port intern | 3000 |
+| Laufzeit | Node.js 22 empfohlen |
+| Datenbank | SQLite |
+| Zielsystem | Eigener KVM-VPS, Ubuntu 22.04/24.04 |
+
+## 2. HugoAuth einrichten
+
+Im HugoAuth-Websites-Bereich die Website auswählen und diese Redirect-Adressen registrieren:
+
+**Live / Produktion**
+```text
+https://afk-hosting.poisonpulse.de/auth/callback
+```
+
+**Zum Testen / lokal**
+```text
+http://localhost:3000/auth/callback
+```
+
+Die Redirect-URL muss exakt mit `HUGOAUTH_CALLBACK_URL` übereinstimmen. Als Redirect wird die Callback-Adresse eingetragen, nicht `/auth/login`.
+
+Die Client-ID aus dem bereitgestellten Screenshot lautet `ynyx8xqw`. Ein neues Client-Secret in HugoAuth erzeugen und ausschließlich als Umgebungsvariable auf dem KVM speichern. Niemals das Secret in GitHub committen oder öffentlich teilen.
+
+**Issuer prüfen:** Der Screenshot zeigt `https://www.hugosmp.net/oauth` im Feld „Aussteller“. Vor dem Produktivbetrieb muss geprüft werden, ob dies tatsächlich die OpenID-Connect-Issuer-Basis ist und ob dort die Discovery-Metadaten unter `/.well-known/openid-configuration` abrufbar sind. Falls HugoSMP eine andere Issuer-URL dokumentiert, genau diese verwenden. Nicht raten.
+
+## 3. DNS und HTTPS
+
+Beim DNS-Anbieter für `afk-hosting.poisonpulse.de` einen A-Record auf die öffentliche IPv4-Adresse des KVM setzen. Einen AAAA-Record nur anlegen, wenn IPv6 auf dem KVM korrekt eingerichtet ist.
+
+Firewall:
+- SSH nur für benötigte Administratoren erlauben.
+- TCP 80 und 443 für Caddy freigeben.
+- Port 3000 nicht öffentlich freigeben; Node.js lauscht hinter dem Reverse Proxy.
+
+Die Datei `deploy/Caddyfile` enthält den Reverse Proxy auf `127.0.0.1:3000`. Caddy kann das TLS-Zertifikat automatisch beziehen und erneuern, sobald DNS und Firewall stimmen.
+
+## 4. KVM-Installation (Ubuntu 22.04/24.04)
+
+Als Administrator mit sudo-Rechten ausführen:
 
 ```bash
 sudo apt update
 sudo apt install -y git curl ca-certificates build-essential
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs caddy
+
 sudo adduser --system --group --home /opt/afk-hosting afkhosting
 sudo git clone https://github.com/Txmmy01/AFK-HostingPAnel.git /opt/afk-hosting
 sudo chown -R afkhosting:afkhosting /opt/afk-hosting
+
 cd /opt/afk-hosting
 sudo -u afkhosting npm ci --omit=dev
 sudo -u afkhosting mkdir -p /opt/afk-hosting/data
@@ -28,86 +73,165 @@ sudo cp .env.example .env
 sudo nano .env
 ```
 
-Set these values in .env:
+Wenn das Repository bereits geklont wurde, vor einem Update zuerst ein Backup der Datenbank und der Konfiguration erstellen. Danach im Projektverzeichnis:
+
+```bash
+sudo git pull
+sudo -u afkhosting npm ci --omit=dev
+```
+
+## 5. Umgebungsvariablen (.env)
+
+Die Datei liegt unter `/opt/afk-hosting/.env`. Beispiel für Produktion:
 
 ```env
 NODE_ENV=production
 PORT=3000
 BASE_URL=https://afk-hosting.poisonpulse.de
-SESSION_SECRET=REPLACE_WITH_RANDOM_SECRET
+
+SESSION_SECRET=HIER_EIN_LANGES_ZUFAELLIGES_SECRET
 DATABASE_PATH=/opt/afk-hosting/data/panel.sqlite
-HUGOAUTH_ISSUER=THE_EXACT_ISSUER_FROM_HUGOAUTH
+
+HUGOAUTH_ISSUER=EXAKTE_ISSUER_URL_VON_HUGOSMP
 HUGOAUTH_CLIENT_ID=ynyx8xqw
-HUGOAUTH_CLIENT_SECRET=YOUR_NEW_CLIENT_SECRET
+HUGOAUTH_CLIENT_SECRET=DEIN_NEUES_HUGOAUTH_SECRET
 HUGOAUTH_CALLBACK_URL=https://afk-hosting.poisonpulse.de/auth/callback
+
 ADMIN_SUBJECTS=
+
 HOSTING_EXECUTION_ENABLED=false
 SELLMACRO_ENABLED=false
 ```
 
-Generate SESSION_SECRET using `openssl rand -base64 48`. Keep .env private:
+Session-Secret erzeugen und Datei schützen:
 
 ```bash
+openssl rand -base64 48
 sudo chown afkhosting:afkhosting /opt/afk-hosting/.env
 sudo chmod 600 /opt/afk-hosting/.env
 ```
 
-## HugoAuth redirect
+In `ADMIN_SUBJECTS` können später ausdrücklich freigegebene HugoAuth-Subject-IDs eingetragen werden, kommasepariert. Keine E-Mail-Adresse eintragen, sofern der Code eine Subject-ID erwartet.
 
-Register this exact production/live redirect URI:
+## 6. Caddy und systemd aktivieren
 
-```text
-https://afk-hosting.poisonpulse.de/auth/callback
-```
-
-Login starts at `https://afk-hosting.poisonpulse.de/auth/login`. Do not enter the login URL as redirect. Copy the exact issuer URL from HugoAuth and verify its OpenID Connect discovery metadata before production use. Do not assume the screenshot's issuer label is necessarily the correct discovery URL.
-
-## DNS, HTTPS and reverse proxy
-
-Point the DNS A record for `afk-hosting.poisonpulse.de` to the KVM public IPv4. Add AAAA only if IPv6 is configured. Allow inbound TCP 80 and 443. Then run:
+Caddy-Konfiguration installieren und prüfen:
 
 ```bash
-sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+sudo cp /opt/afk-hosting/deploy/Caddyfile /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl enable --now caddy
 sudo systemctl reload caddy
 ```
 
-Caddy obtains and renews HTTPS certificates automatically when DNS and firewall are correct.
-
-## Start the Node.js service
+Node.js-Service einrichten:
 
 ```bash
-sudo cp deploy/afk-hosting.service /etc/systemd/system/afk-hosting.service
+sudo cp /opt/afk-hosting/deploy/afk-hosting.service /etc/systemd/system/afk-hosting.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now afk-hosting
 sudo systemctl status afk-hosting
 ```
 
-Logs: `sudo journalctl -u afk-hosting -f`
+Logs ansehen:
 
-Health check: `curl -fsS http://127.0.0.1:3000/health`
+```bash
+sudo journalctl -u afk-hosting -f
+```
 
-## HugoAuth setup
-- Client ID visible in the provided control-panel screenshot: `ynyx8xqw`.
-- Generate a new client secret in HugoAuth and store it only in `.env`.
-- Use the exact provider issuer and register `https://afk-hosting.poisonpulse.de/auth/callback` as live redirect.
-- Optional local test redirect: `http://localhost:3000/auth/callback`.
+Lokaler Health-Check:
 
-## Current functionality and limits
+```bash
+curl -fsS http://127.0.0.1:3000/health
+```
 
-- HugoAuth login flow (requires valid provider metadata and credentials).
-- SQLite user sessions and customer-scoped instance records.
-- Read-only panel status console with periodic refresh.
-- Admin overview API and responsive light-blue landing/dashboard.
+Wenn der Dienst nicht startet, zuerst `journalctl` prüfen. Häufige Ursachen sind fehlende .env-Werte, falsche Issuer-Metadaten, fehlende Dateirechte oder ein nicht verfügbarer Port.
 
-Not yet implemented: actual per-customer process/container provisioning, live child-process console streaming, billing/HugoPay, resource metering, support tools and full admin UI. Instance records are not running Minecraft bots. No shell command endpoint is exposed.
+## 7. Bedienung und vorhandene Funktionen
 
-The uploaded bot's `/afk` automation and anti-idle behavior are not enabled. Do not deploy gameplay automation or SellMacro without HugoSMP's explicit written authorization for the exact behavior. Runtime flags remain false.
+### Öffentliche Website
+- AFK Hosting Branding.
+- Weißes und hellblaues responsives Layout.
+- Einstieg zum HugoAuth-Login.
+- Funktionsübersicht.
 
-## Security
-- Never collect Microsoft account passwords.
-- Never commit `.env` or OAuth secrets.
-- Use HTTPS and keep KVM / Node.js dependencies updated.
-- Back up `/opt/afk-hosting/data`.
-- Restrict SSH, firewall access and administrative accounts.
-- Define retention and deletion policies before accepting customer data.
+### Kundenbereich
+- HugoAuth-Login-Grundintegration.
+- Sitzungen mit SQLite-Session-Store.
+- Benutzerbezogene Instanzdatensätze.
+- Bis zu drei Test-Instanzdatensätze pro Benutzer.
+- Übersicht der Instanzen.
+- Abmelden.
+
+### Web-Konsole
+- Auswahl einer Instanz.
+- Panel-generierte Statusmeldungen.
+- Aktualisierung alle zehn Sekunden.
+- Nur-Lese-Ansicht.
+
+**Wichtig:** Die aktuelle Konsole ist noch keine echte Minecraft- oder Node-Prozesskonsole. Es werden derzeit Statusmeldungen aus dem Panel angezeigt, keine Live-Ausgabe eines gestarteten Bots.
+
+### API-Routen
+| Route | Zweck |
+|---|---|
+| `GET /health` | Health-Check |
+| `GET /auth/login` | HugoAuth-Anmeldung beginnen |
+| `GET /auth/callback` | OAuth-Callback |
+| `POST /auth/logout` | Sitzung beenden |
+| `GET /api/me` | Aktueller Benutzer |
+| `GET /api/instances` | Eigene Instanzen auflisten |
+| `POST /api/instances` | Instanzdatensatz anlegen |
+| `GET /api/console/:id` | Panel-Statusmeldungen abrufen |
+| `GET /api/admin/overview` | Admin-Übersicht |
+
+## 8. Noch nicht fertig
+
+Die folgenden Bestandteile sind **nicht** als fertige Funktionen vorhanden:
+
+- Tatsächliche Mineflayer-Bot-Prozessstarts und -Stops.
+- Isolierte Container pro Kunde und Ressourcenlimits.
+- Echte Live-Konsole mit Prozess-Logs und kontrollierter Eingabe.
+- Automatische Neustarts, CPU-/RAM-Messung und Laufzeitabrechnung.
+- HugoPay, Guthaben, Tarife und Zahlungsbuchungen.
+- Admin-Oberfläche für Kunden, Instanzen, Support und Abrechnung.
+- Microsoft-Token-Verknüpfung, sichere verschlüsselte Speicherung und Widerruf/Löschung.
+- Vollständige Produktions- und Lasttests.
+
+Die vorhandenen Instanzen sind aktuell Datenbankeinträge, keine laufenden Bot-Instanzen. Es gibt bewusst keinen beliebigen Shell-Befehl-Endpunkt.
+
+## 9. Bot, AFK-Regeln und SellMacro
+
+Die mitgelieferte Mineflayer-Automatisierung ist nicht als Hosting-Runtime aktiviert. AFK-Umgehung, zufällige Anti-Idle-Bewegungen und `/afk`-Automatisierung dürfen nicht zur Umgehung der HugoSMP-Regeln eingesetzt werden. Solche Funktionen werden nicht eingebaut oder freigeschaltet, solange HugoSMP sie nicht ausdrücklich schriftlich für den konkreten Einsatz genehmigt hat.
+
+`HOSTING_EXECUTION_ENABLED=false` und `SELLMACRO_ENABLED=false` bleiben deshalb standardmäßig deaktiviert. Eine Freigabe durch den Website-/OAuth-Zugang allein ist keine Erlaubnis zur Spielautomatisierung.
+
+## 10. Datenschutz und Sicherheit
+
+- Niemals Microsoft-Passwörter von Kunden abfragen.
+- Ausschließlich den offiziellen OAuth-/Device-Code-Ablauf des jeweiligen Anbieters nutzen.
+- OAuth-Secrets und Session-Secrets nur in geschützten Umgebungsvariablen speichern.
+- `.env`, Datenbankdateien und Token niemals in Git committen.
+- HTTPS erzwingen und Betriebssystem, Node.js sowie Abhängigkeiten aktuell halten.
+- Datenbank regelmäßig sichern und Zugriffsrechte begrenzen.
+- Vor Kundenbetrieb eine verständliche Datenschutzerklärung, Löschfristen, Widerruf und Supportprozess bereitstellen.
+- Serverzugriff, SSH und Firewall auf notwendige Administratoren beschränken.
+- Vor einem öffentlichen Start Sicherheits-, Datenschutz-, Verbraucher- und Steuerpflichten prüfen.
+
+## 11. Prüfung vor öffentlichem Start
+
+- [ ] DNS zeigt auf die richtige KVM-IP.
+- [ ] HTTPS-Zertifikat wird korrekt ausgeliefert.
+- [ ] HugoAuth Live-Redirect ist exakt registriert.
+- [ ] OIDC-Issuer und Discovery-Metadaten sind verifiziert.
+- [ ] Login, Callback, Logout und Session-Ablauf getestet.
+- [ ] .env ist nicht öffentlich und hat restriktive Dateirechte.
+- [ ] Port 3000 ist nur lokal erreichbar.
+- [ ] Backups und Wiederherstellung wurden getestet.
+- [ ] Admin-Zugänge und Löschprozess geprüft.
+- [ ] Bot-Runtime bleibt bis zur ausdrücklichen Regel-Freigabe deaktiviert.
+
+---
+
+**GitHub:** https://github.com/Txmmy01/AFK-HostingPAnel  
+**Domain:** https://afk-hosting.poisonpulse.de  
+**Status:** Dokumentation und KVM-Grundkonfiguration vorbereitet; kein fertig produktionsreifer Hostingdienst.
