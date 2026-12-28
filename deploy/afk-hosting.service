@@ -1,0 +1,24 @@
+[Unit]
+Description=AFK Hosting Node.js Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=afkhosting
+Group=afkhosting
+WorkingDirectory=/opt/afk-hosting
+EnvironmentFile=/opt/afk-hosting/.env
+ExecStart=/usr/bin/node /opt/afk-hosting/src/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/afk-hosting/data
+UMask=0077
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
