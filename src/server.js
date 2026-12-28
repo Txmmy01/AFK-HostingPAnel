@@ -10,6 +10,10 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const { Issuer, generators } = require("openid-client");
 
+if (process.env.NODE_ENV === "production" && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+  throw new Error("SESSION_SECRET muss in Produktion gesetzt sein und mindestens 32 Zeichen enthalten.");
+}
+
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const baseUrl = process.env.BASE_URL || `http://localhost:${port}`;
@@ -44,7 +48,7 @@ app.use(express.json({ limit: "20kb" }));
 app.use(express.static(path.join(__dirname, "../public")));
 app.use(session({
   store: new SQLiteStore({ db: "sessions.sqlite", dir: dataDir }),
-  secret: process.env.SESSION_SECRET || "development-only-change-me",
+  secret: process.env.SESSION_SECRET || "local-development-secret-change-before-deploy",
   resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 1000 * 60 * 60 * 12 }
 }));
