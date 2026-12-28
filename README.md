@@ -76,3 +76,36 @@ This is the first deployable foundation, not a finished paid hosting platform. H
 - Back up the SQLite volume and restrict database file access.
 - Add a documented retention/deletion policy before accepting real customers.
 - Review applicable privacy, consumer and tax requirements before launch.
+
+## AFK Hosting domain and HugoAuth redirects
+
+Production domain: `https://afk-hosting.poisonpulse.de`
+
+Register this exact live redirect URI in the HugoAuth website settings:
+
+```text
+https://afk-hosting.poisonpulse.de/auth/callback
+```
+
+For local testing only, register this test redirect URI:
+
+```text
+http://localhost:3000/auth/callback
+```
+
+Use the production values in the server's `.env`:
+
+```env
+BASE_URL=https://afk-hosting.poisonpulse.de
+HUGOAUTH_CALLBACK_URL=https://afk-hosting.poisonpulse.de/auth/callback
+HUGOAUTH_CLIENT_ID=ynyx8xqw
+HUGOAUTH_CLIENT_SECRET=YOUR_NEW_HUGOAUTH_SECRET
+```
+
+The login link is `https://afk-hosting.poisonpulse.de/auth/login`. The callback is `https://afk-hosting.poisonpulse.de/auth/callback`. The callback is not the page users should open manually.
+
+**Important:** The issuer URL in the HugoAuth control panel must be verified against its OIDC discovery metadata before production login can work. A field labelled "Aussteller" may be the issuer, but confirm that `/.well-known/openid-configuration` is available at the corresponding issuer base URL. Keep the client secret only in the hosting provider's environment variables, never in GitHub.
+
+## Bot integration status
+
+The uploaded Mineflayer bot source has not been enabled as a hosted runtime. Its AFK module contains randomized movement intended to avoid inactivity detection, and the command interface can send arbitrary server commands. Those behaviors are not enabled in this panel. Do not deploy that runtime to HugoSMP unless the server team explicitly authorizes the exact automation. This panel currently manages user sessions and instance records only; it does not yet provision Minecraft bot containers.
