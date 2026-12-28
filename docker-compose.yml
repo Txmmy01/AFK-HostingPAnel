@@ -1,0 +1,19 @@
+services:
+  panel:
+    build: .
+    container_name: afk-hosting-panel
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3000:3000"
+    volumes:
+      - panel-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+volumes:
+  panel-data:
